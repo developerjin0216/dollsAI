@@ -21,6 +21,7 @@ import mobileAds, {
   AdEventType,
 } from 'react-native-google-mobile-ads';
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
+import * as ImagePicker from 'expo-image-picker';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
 import {
@@ -33,6 +34,9 @@ import {
 import AnalysisOverlay from './src/components/AnalysisOverlay';
 import ErrorBoundary from './src/components/ErrorBoundary';
 import FeedbackPrompt from './src/components/FeedbackPrompt';
+import History, { saveHistory } from './src/components/History';
+import DailyTip from './src/components/DailyTip';
+import Onboarding, { shareApp } from './src/components/Onboarding';
 import { ADMOB_REWARDED_ID } from './src/constants/Config';
 
 const rewarded = RewardedAd.createForAdRequest(ADMOB_REWARDED_ID);
@@ -94,6 +98,7 @@ export default function App() {
   const revealResult = useCallback(() => {
     clearWatchdog();
     if (pendingResultRef.current) {
+      saveHistory(pendingResultRef.current);
       setAnalysisResult(pendingResultRef.current);
       pendingResultRef.current = null;
       setAppState('result');
@@ -293,57 +298,79 @@ export default function App() {
     [loadAd, revealResult, resetToCamera]
   );
 
+  // 촬영/갤러리 사진 공통 경로: 고정 표시 → 800px 리사이즈+base64 → 분석.
+  // 호출 전에 busyRef 잠금을 잡아야 한다(촬영·선택 중 연타 방지).
+  const processPhotoUri = useCallback(
+    async (uri: string) => {
+      const startId = analysisIdRef.current;
+      let image: string;
+      try {
+        setCapturedUri(uri);
+        setAppState('analyzing');
+        const resized = await manipulateAsync(
+          uri,
+          [{ resize: { width: 800 } }],
+          { compress: 0.5, format: SaveFormat.JPEG, base64: true }
+        );
+        if (!resized.base64) throw new Error('이미지 처리에 실패했습니다.');
+        // 리사이즈 결과는 EXIF 회전이 픽셀에 반영된 상태이고 AI가 실제로 본 이미지이므로,
+        // 마커 좌표계 기준으로 원본 크기보다 신뢰할 수 있다.
+        if (resized.width && resized.height) {
+          setCapturedAspect(resized.width / resized.height);
+        }
+        image = resized.base64;
+      } catch (error: any) {
+        if (startId !== analysisIdRef.current) return;
+        resetToCamera();
+        Alert.alert('사진 처리 실패', error?.message || '사진을 처리하지 못했습니다.\n다시 시도해주세요.');
+        return;
+      }
+      if (startId !== analysisIdRef.current) return;
+      await runAnalysis(image);
+    },
+    [runAnalysis, resetToCamera]
+  );
+
   const handleAnalyze = useCallback(async () => {
     // appState 검사는 await 이전 값이라 연타를 막지 못한다 → ref로 실제 진행 여부를 잠근다.
     if (busyRef.current || !cameraRef.current || appState !== 'camera') return;
     busyRef.current = true;
-    // 리사이즈 도중 "취소"를 누르면 resetToCamera가 id를 올린다 → 이후 단계로 넘어가지 않는다.
     const startId = analysisIdRef.current;
-
-    let image: string;
     try {
-      // 사진 촬영
       const photo = await cameraRef.current.takePictureAsync({
         quality: 0.6,
         base64: false,
         shutterSound: false,
       });
-
-      if (!photo?.uri) {
-        throw new Error('사진 촬영에 실패했습니다.');
-      }
-
-      // 촬영 이미지 고정 표시
-      setCapturedUri(photo.uri);
-      setAppState('analyzing');
-
-      // 이미지 리사이즈 (800px) + base64 변환 → 토큰 사용량 대폭 절감
-      const resized = await manipulateAsync(
-        photo.uri,
-        [{ resize: { width: 800 } }],
-        { compress: 0.5, format: SaveFormat.JPEG, base64: true }
-      );
-
-      if (!resized.base64) {
-        throw new Error('이미지 처리에 실패했습니다.');
-      }
-
-      // 리사이즈 결과는 EXIF 회전이 픽셀에 반영된 상태이고 AI가 실제로 본 이미지이므로,
-      // 마커 좌표계 기준으로 원본 photo.width/height보다 신뢰할 수 있다.
-      if (resized.width && resized.height) {
-        setCapturedAspect(resized.width / resized.height);
-      }
-      image = resized.base64;
+      if (!photo?.uri) throw new Error('사진 촬영에 실패했습니다.');
+      if (startId !== analysisIdRef.current) return;
+      await processPhotoUri(photo.uri);
     } catch (error: any) {
       if (startId !== analysisIdRef.current) return;
       resetToCamera();
       Alert.alert('촬영 실패', error?.message || '사진을 처리하지 못했습니다.\n다시 시도해주세요.');
-      return;
     }
+  }, [appState, processPhotoUri, resetToCamera]);
 
-    if (startId !== analysisIdRef.current) return;
-    await runAnalysis(image);
-  }, [appState, runAnalysis, resetToCamera]);
+  // 갤러리 사진 분석: 미리 찍어둔 사진·친구가 보낸 사진도 분석할 수 있게 한다.
+  // 시스템 사진 선택기는 별도 라이브러리 권한 요청 없이 선택한 사진만 넘겨준다.
+  const handlePickGallery = useCallback(async () => {
+    if (busyRef.current || appState !== 'camera') return;
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: false,
+        quality: 1,
+      });
+      if (result.canceled || !result.assets?.[0]?.uri) return;
+      if (busyRef.current) return;
+      busyRef.current = true;
+      await processPhotoUri(result.assets[0].uri);
+    } catch (error: any) {
+      resetToCamera();
+      Alert.alert('사진 선택 실패', error?.message || '사진을 불러오지 못했습니다.\n다시 시도해주세요.');
+    }
+  }, [appState, processPhotoUri, resetToCamera]);
 
   // 사용자가 광고 시청을 선택함
   const handleWatchAd = useCallback(() => {
@@ -412,7 +439,7 @@ export default function App() {
     );
   }
 
-  if (!permission.granted) {
+  if (!permission.granted && appState === 'camera') {
     // "다시 묻지 않음" 상태에서는 requestPermission()이 아무 창도 띄우지 않는다 → 설정으로 보낸다
     const blocked = !permission.canAskAgain;
     return (
@@ -428,6 +455,9 @@ export default function App() {
         >
           <Text style={styles.permBtnText}>{blocked ? '설정 열기' : '권한 허용하기'}</Text>
         </TouchableOpacity>
+        <TouchableOpacity style={styles.galleryBtn} onPress={handlePickGallery}>
+          <Text style={styles.galleryBtnText}>갤러리 사진으로 분석하기</Text>
+        </TouchableOpacity>
       </View>
     );
   }
@@ -436,13 +466,17 @@ export default function App() {
     <ErrorBoundary onReset={resetToCamera}>
       <View style={styles.container}>
         <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
+        <Onboarding />
 
         {/* 카메라 뷰 — 촬영 화면에서만 켠다(결과를 보는 동안 계속 돌면 발열·배터리 소모) */}
-        {appState === 'camera' ? (
+        {appState === 'camera' && permission.granted ? (
           <CameraView ref={cameraRef} style={styles.camera} facing="back">
             <View style={styles.topBar}>
               <Text style={styles.appTitle}>뽑기 AI</Text>
               <Text style={styles.appSubtitle}>인형뽑기 기계를 비추세요</Text>
+              <TouchableOpacity onPress={shareApp}>
+                <Text style={styles.updateBanner}>친구에게 앱 공유하기 ›</Text>
+              </TouchableOpacity>
               {!!config.notice && <Text style={styles.notice}>{config.notice}</Text>}
               {updateAvailable && (
                 <TouchableOpacity onPress={openStore}>
@@ -452,6 +486,8 @@ export default function App() {
             </View>
 
             <FeedbackPrompt />
+            <History />
+            <DailyTip />
 
             <View style={styles.guideFrame}>
               <View style={[styles.corner, styles.cornerTL]} />
@@ -465,12 +501,19 @@ export default function App() {
                 <Text style={styles.guideTip}>· 집게와 출구(투입구)가 한 화면에 나오게</Text>
                 <Text style={styles.guideTip}>· 렌즈를 유리에 가까이 대면 반사가 줄어요</Text>
               </View>
-              <TouchableOpacity style={styles.analyzeBtn} onPress={handleAnalyze}>
-                <View style={styles.analyzeBtnInner}>
-                  <Text style={styles.analyzeBtnIcon}>O</Text>
-                </View>
-                <Text style={styles.analyzeBtnText}>분석하기</Text>
-              </TouchableOpacity>
+              <View style={styles.actionRow}>
+                <TouchableOpacity style={styles.gallerySideBtn} onPress={handlePickGallery}>
+                  <Text style={styles.gallerySideIcon}>▦</Text>
+                  <Text style={styles.gallerySideText}>갤러리</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.analyzeBtn} onPress={handleAnalyze}>
+                  <View style={styles.analyzeBtnInner}>
+                    <Text style={styles.analyzeBtnIcon}>O</Text>
+                  </View>
+                  <Text style={styles.analyzeBtnText}>분석하기</Text>
+                </TouchableOpacity>
+                <View style={styles.gallerySideBtn} />
+              </View>
             </View>
           </CameraView>
         ) : (
@@ -642,6 +685,41 @@ const styles = StyleSheet.create({
     color: 'rgba(255,255,255,0.75)',
     fontSize: 12,
     lineHeight: 18,
+  },
+  actionRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'center',
+    gap: 36,
+  },
+  gallerySideBtn: {
+    width: 56,
+    alignItems: 'center',
+    paddingTop: 10,
+  },
+  gallerySideIcon: {
+    color: '#fff',
+    fontSize: 26,
+    lineHeight: 30,
+  },
+  gallerySideText: {
+    color: '#fff',
+    fontSize: 13,
+    marginTop: 6,
+    fontWeight: '600',
+  },
+  galleryBtn: {
+    marginTop: 14,
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: 'rgba(0,230,118,0.6)',
+  },
+  galleryBtnText: {
+    color: '#00e676',
+    fontSize: 15,
+    fontWeight: '600',
   },
   analyzeBtn: {
     alignItems: 'center',

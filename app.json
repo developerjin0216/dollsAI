@@ -2,7 +2,7 @@
   "expo": {
     "name": "뽑기 AI",
     "slug": "dollsAI",
-    "version": "1.5.0",
+    "version": "1.6.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -16,7 +16,8 @@
       "supportsTablet": true,
       "bundleIdentifier": "com.dollsai.app",
       "infoPlist": {
-        "NSCameraUsageDescription": "인형뽑기 기계를 분석하기 위해 카메라 접근이 필요합니다."
+        "NSCameraUsageDescription": "인형뽑기 기계를 분석하기 위해 카메라 접근이 필요합니다.",
+        "NSPhotoLibraryUsageDescription": "인형뽑기 기계 사진을 골라 분석하기 위해 사진 접근이 필요합니다."
       }
     },
     "android": {
@@ -26,9 +27,13 @@
       },
       "edgeToEdgeEnabled": true,
       "package": "com.dollsai.app",
-      "versionCode": 16,
-      "permissions": ["CAMERA"],
-      "blockedPermissions": ["android.permission.RECORD_AUDIO"]
+      "versionCode": 17,
+      "permissions": [
+        "CAMERA"
+      ],
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO"
+      ]
     },
     "plugins": [
       [
@@ -42,6 +47,13 @@
         {
           "androidAppId": "ca-app-pub-3640943750342373~9300730008",
           "iosAppId": "ca-app-pub-3640943750342373~9300730008"
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "인형뽑기 기계 사진을 골라 분석하기 위해 사진 접근이 필요합니다.",
+          "microphonePermission": false
         }
       ]
     ],

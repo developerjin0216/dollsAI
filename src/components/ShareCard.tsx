@@ -169,7 +169,11 @@ export default function ShareCard({
         )}
 
         <Text style={styles.watermark}>
-          Play 스토어에서 <Text style={styles.watermarkStrong}>뽑기 AI</Text> 검색
+          천 원 넣기 전에 확인! Play 스토어에서{' '}
+          <Text style={styles.watermarkStrong}>뽑기 AI</Text> 검색
+        </Text>
+        <Text style={styles.watermarkLink}>
+          play.google.com/store/apps/details?id=com.dollsai.app
         </Text>
       </View>
 
@@ -321,6 +325,12 @@ const styles = StyleSheet.create({
   watermarkStrong: {
     color: '#00e676',
     fontWeight: 'bold',
+  },
+  watermarkLink: {
+    color: '#666',
+    fontSize: 9,
+    textAlign: 'center',
+    marginTop: 2,
   },
   // 캡처 영역 밖 — 카드에는 포함되지 않는다.
   actions: {

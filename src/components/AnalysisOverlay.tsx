@@ -282,6 +282,16 @@ export default function AnalysisOverlay({ result, imageUri, imageAspect, onClose
                 집게 포인트 · {best.grabPoint}
               </Text>
             )}
+            <Text style={[styles.verdict, { color: rateColor(best.successRate) }]}>
+              {best.successRate >= 70
+                ? '판정 · 도전할 만해요'
+                : best.successRate >= 40
+                  ? '판정 · 신중하게, 위치부터 다듬어요'
+                  : '판정 · 거르는 게 나아요, 천 원 아끼세요'}
+              {best.successRate > 0
+                ? ` · 평균 ${Math.max(1, Math.round(100 / best.successRate))}번 시도 예상`
+                : ''}
+            </Text>
           </View>
         )}
 
@@ -792,6 +802,11 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 19,
     marginTop: 6,
+  },
+  verdict: {
+    fontSize: 14,
+    fontWeight: 'bold',
+    marginTop: 8,
   },
   noMachineBox: {
     backgroundColor: 'rgba(255,171,0,0.12)',
