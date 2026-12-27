@@ -3,6 +3,7 @@ import { View, Text, StyleSheet, TouchableOpacity, AppState } from 'react-native
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as StoreReview from 'expo-store-review';
 import { AnalysisResult, FeedbackOutcome, sendFeedback } from '../services/gemini';
+import { levelFor, recordOutcome } from '../services/progress';
 
 // 결과는 플레이 "전"에 보므로 결과 화면에서 성공 여부를 물을 수 없다.
 // 마지막으로 본 결과를 기기에 남겨 두었다가, 기계 앞에서 몇 판 해볼 시간이 지난 뒤
@@ -68,7 +69,7 @@ export default function FeedbackPrompt() {
 
   useEffect(() => {
     if (!thanks) return;
-    const t = setTimeout(() => setThanks(null), 2500);
+    const t = setTimeout(() => setThanks(null), 4000);
     return () => clearTimeout(t);
   }, [thanks]);
 
@@ -88,8 +89,18 @@ export default function FeedbackPrompt() {
         promptVersion: p.promptVersion,
       });
 
+      // 답변을 기기 안 컬렉션·등급에도 남긴다 — 재방문했을 때 쌓인 성과가
+      // 보이는 것이 다음 플레이의 동기가 된다. (서버 전송은 위 sendFeedback뿐)
+      const progress = await recordOutcome(p.name, p.successRate, outcome);
+
       if (outcome === 'success') {
-        setThanks('축하해요! 🎉');
+        const { current } = levelFor(progress.wins);
+        const leveledUp = current.minWins === progress.wins && progress.wins > 1;
+        setThanks(
+          leveledUp
+            ? `축하해요! 🎉 「${current.title}」 등급 달성 · 뽑은 인형 ${progress.wins}개`
+            : `축하해요! 🎉 뽑은 인형 ${progress.wins}개째 · ${current.title}`
+        );
         // 리뷰 요청은 성공 직후에 평생 한 번만. 실제 노출 여부·빈도는 Play가 다시 제한한다.
         try {
           if (!(await AsyncStorage.getItem(REVIEW_KEY)) && (await StoreReview.isAvailableAsync())) {

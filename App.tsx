@@ -258,10 +258,12 @@ export default function App() {
         analyzeCountRef.current += 1;
         AsyncStorage.setItem(ANALYZE_COUNT_KEY, String(analyzeCountRef.current)).catch(() => {});
 
-        // 분석 N회당 1회 광고 — 1번째부터 표시(N=3이면 1, 4, 7...)해 첫 실행에서도 광고가 동작한다.
-        // N이 0 이하면 서버에서 광고를 끈 것이다.
+        // 분석 N회당 1회 광고 — 단, 첫 분석 결과는 광고 없이 보여준다(N=2이면 2, 4, 6...).
+        // 가치를 한 번도 못 본 신규 사용자에게 결과보다 광고를 먼저 요구하면 그 자리에서
+        // 이탈해 재방문·공유·리뷰로 이어지지 않는다. 광고 빈도 자체는 그대로다.
+        // N=1이면 서버에서 매회 광고를 강제하는 것이고, N이 0 이하면 광고를 끈 것이다.
         const adEvery = configRef.current.adEvery;
-        const shouldShowAd = adEvery > 0 && (analyzeCountRef.current - 1) % adEvery === 0;
+        const shouldShowAd = adEvery > 0 && analyzeCountRef.current % adEvery === 0;
         if (!shouldShowAd) {
           revealResult();
           loadAd(); // 다음 차례를 위해 미리 로드
