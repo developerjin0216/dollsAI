@@ -2,7 +2,7 @@
   "expo": {
     "name": "뽑기 AI",
     "slug": "dollsAI",
-    "version": "1.6.0",
+    "version": "1.7.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -27,7 +27,7 @@
       },
       "edgeToEdgeEnabled": true,
       "package": "com.dollsai.app",
-      "versionCode": 17,
+      "versionCode": 18,
       "permissions": [
         "CAMERA"
       ],
